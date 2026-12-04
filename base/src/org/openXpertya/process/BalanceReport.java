@@ -228,6 +228,17 @@ public class BalanceReport extends SvrProcess {
 			}
 			
 			sqlDoc.append(" ) AS T ");
+
+			// dREHER Dic 26 - OP#8206 en la logica global se calculaban las claves minima y maxima pero
+			// no se aplicaban como condicion, por lo que Clave Desde / Hasta no filtraban
+			if (!iterativeLogic) {
+				sqlDoc.append(" WHERE 1 = 1 ");
+				if (!Util.isEmpty(valueFrom, true))
+					sqlDoc.append(" AND T.value >= minvalue ");
+				if (!Util.isEmpty(valueTo, true))
+					sqlDoc.append(" AND T.value <= maxvalue ");
+			}
+
 			sqlDoc.append(" GROUP BY T.c_bpartner_id, T.name, T.C_BP_Group_ID, T.so_description, T.totalopenbalance ");
 			
 			// Logica query global
