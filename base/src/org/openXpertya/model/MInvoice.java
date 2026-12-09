@@ -3154,15 +3154,17 @@ public class MInvoice extends X_C_Invoice implements DocAction, Authorization, C
 			fcred = clazz.getDeclaredConstructor().newInstance();
 
 			if(!validarAhora) {
-				if("Y".equals(bp.get_Value("IsMiPyme").toString())) {
+				// OP#8653: IsMiPyme es Si/No, PO la carga como Boolean (no como "Y")
+				if(isMiPymeBPartner(bp)) {
 					//fc.setMiPyme(true);
-					clazz.getMethod("setMiPyme", Boolean.class).invoke(fcred, true);
+					// OP#8653: la firma en FECred es setMiPyme(boolean)
+					clazz.getMethod("setMiPyme", boolean.class).invoke(fcred, true);
 					//fc.setAmount(Amount);
 					clazz.getMethod("setAmount", BigDecimal.class).invoke(fcred, Amount);
 					//fc.setUpdated(new Timestamp(desde.getTime()));
 					clazz.getMethod("setUpdated", Timestamp.class).invoke(fcred, new Timestamp(desde.getTime()));
 					//fc.setCUIT(identificador);
-					clazz.getMethod("setCUIT", Long.class).invoke(fcred, Amount);
+					clazz.getMethod("setCUIT", Long.class).invoke(fcred, identificador);
 				}
 			}
 		} catch (Exception e) {
@@ -3176,10 +3178,18 @@ public class MInvoice extends X_C_Invoice implements DocAction, Authorization, C
 		
 		try {
 			
-			if(validarAhora)
-				clazz.getMethod("consultarCUIT", Long.class, Timestamp.class).invoke(fcred, identificador, getDateInvoiced());
+			if(validarAhora) {
 				//fc.consultarCUIT(identificador, getDateInvoiced());
-			
+				// OP#8653: la firma en FECred es consultarCUIT(long, java.util.Date); con
+				// (Long, Timestamp) getMethod tiraba NoSuchMethodException y nunca se consultaba a ARCA
+				Map<?, ?> respuesta = (Map<?, ?>)clazz.getMethod("consultarCUIT", long.class, Date.class)
+						.invoke(fcred, identificador, getDateInvoiced());
+				// OP#8653: FECred solo informa "Corresponde" si ARCA respondio. Si no respondio,
+				// se trata como servicio no disponible (ver catch)
+				if(respuesta == null || !respuesta.containsKey("Corresponde"))
+					throw new Exception("WSFECRED sin respuesta de ARCA para el CUIT " + cuit);
+			}
+
 			
 			
 			//if(fc.isMiPyme() &&
@@ -3208,33 +3218,25 @@ public class MInvoice extends X_C_Invoice implements DocAction, Authorization, C
 			}
 			
 		} catch (Exception e) {
-			
+
+			// OP#8653: registrar la causa real (la reflection la envuelve en InvocationTargetException)
+			Throwable causa = (e.getCause() != null) ? e.getCause() : e;
+			log.log(Level.WARNING, "doMiPymeControls. No se pudo validar MiPyME en ARCA para el CUIT " + cuit, causa);
+
 			// Si el cliente NUNCA habia sido verificado y da error
 			if(bp.get_Value("MiPymeUpdated")==null) {
 				chk.setMsg("Para emitir una factura electrónica al cliente, se debe verificar previamente en AFIP. "
 						+ "En estos momentos no está disponible el servicio, por favor reintente más tarde", true);
 			}else {
-				
-				String corresponde = bp.get_ValueAsString("IsMiPyme");
-				if(corresponde!= null &&
-						corresponde.equals("Y")) {
-					
+
+				// OP#8653: IsMiPyme es Si/No, PO la carga como Boolean (no como "Y")
+				if(isMiPymeBPartner(bp)) {
+
 					if(bp.get_Value("MiPymeAmount")!=null &&
 							getGrandTotal().compareTo(((BigDecimal)bp.get_Value("MiPymeAmount"))) >= 0) {
 						if(!docType.isMiPyME()) {
-							/*chk.setMsg("Debe seleccionar tipo de documento MiPyme para el CUIT " + cuit + " desde $ " + fc.getAmount() +
-									" De ser necesario Gestione Factura Electronica!", true);
-							debug("doMiPymeControls. El tipo de documento seleccionado NO es miPyme, error!");
-							*/
-							//chk.setMsg("Debe seleccionar tipo de documento MiPyme para el CUIT " + cuit + " desde $ " + fc.getAmount() +
-							BigDecimal amt = null;
-							try {
-								amt = ((BigDecimal)clazz.getMethod("getAmount").invoke(fcred));
-							} catch (Exception e1) {
-								amt = BigDecimal.ZERO; //simplemente para evitar null
-								e1.printStackTrace();
-							}
-							chk.setMsg("Debe seleccionar tipo de documento MiPyme para el CUIT " + cuit + " desde $ " + amt +
+							// OP#8653: en este camino FECred no tiene datos, el monto minimo es el guardado en la EC
+							chk.setMsg("Debe seleccionar tipo de documento MiPyme para el CUIT " + cuit + " desde $ " + bp.get_Value("MiPymeAmount") +
 									" De ser necesario Gestione Factura Electronica!", true);
 							debug("doMiPymeControls. El tipo de documento seleccionado NO es miPyme, error!");
 						}		
@@ -3260,6 +3262,18 @@ public class MInvoice extends X_C_Invoice implements DocAction, Authorization, C
 	// dREHER - solo para informar por consola
 	private void debug(String string) {
 		System.out.println("MInvoice." + string);
+	}
+
+	/**
+	 * OP#8653: indica si la EC quedo registrada como MiPyME en la ultima verificacion.
+	 * IsMiPyme es una columna Si/No: PO la carga como Boolean, por lo que no puede
+	 * compararse contra "Y".
+	 */
+	public static boolean isMiPymeBPartner(MBPartner bp) {
+		Object value = (bp != null) ? bp.get_Value("IsMiPyme") : null;
+		if(value instanceof Boolean)
+			return ((Boolean)value).booleanValue();
+		return value != null && "Y".equalsIgnoreCase(value.toString());
 	}
 	
 	/**
