@@ -2402,7 +2402,8 @@ public class PoSOnline extends PoSConnectionState {
 	            System.out.println("Instancia creada: " + instance.toString());
 	            
 	            if(!validarAhora) {
-					if("Y".equals(partner.get_Value("IsMiPyme").toString())) {
+					// OP#8653: IsMiPyme es Si/No, PO la carga como Boolean (no como "Y")
+					if(MInvoice.isMiPymeBPartner(partner)) {
 
 						/*
 						fc.setMiPyme(true);
@@ -2412,7 +2413,8 @@ public class PoSOnline extends PoSConnectionState {
 						*/
 						
 					    // Obtener el método setMiPyme que acepta un parámetro boolean
-					    Method setMiPymeMethod = cls.getMethod("setMiPyme", Boolean.class);
+					    // OP#8653: la firma en FECred es setMiPyme(boolean)
+					    Method setMiPymeMethod = cls.getMethod("setMiPyme", boolean.class);
 					    // Invocar el método setMiPyme en el objeto instance
 					    setMiPymeMethod.invoke(instance, true);
 					    
@@ -2424,7 +2426,8 @@ public class PoSOnline extends PoSConnectionState {
 					    // Obtener el método setUpdated que acepta un parámetro Timestamp
 					    Method setUpdatedMethod = cls.getMethod("setUpdated", Timestamp.class);
 					    // Invocar el método setUpdated en el objeto instance
-					    setAmountMethod.invoke(instance, new Timestamp(desde.getTime()));
+					    // OP#8653: se invocaba setAmount con la fecha
+					    setUpdatedMethod.invoke(instance, new Timestamp(desde.getTime()));
 					    
 					    // Obtener el método setUpdated que acepta un parámetro Long 
 					    Method setCUITMethod = cls.getMethod("setCUIT", Long.class);
@@ -2441,10 +2444,13 @@ public class PoSOnline extends PoSConnectionState {
 					if(validarAhora) {
 						// fc.consultarCUIT(taxID, invoiceDate);
 
-						// Obtener el método setUpdated que acepta un parámetro Long 
-					    Method setConsultarCUITMethod = cls.getMethod("setConsultarCUIT", Long.class, Timestamp.class);
-					    // Invocar el método setUpdated en el objeto instance
-					    setConsultarCUITMethod.invoke(instance, taxID, invoiceDate);
+						// OP#8653: FECred no tiene setConsultarCUIT; el metodo es consultarCUIT(long, java.util.Date)
+					    Method consultarCUITMethod = cls.getMethod("consultarCUIT", long.class, Date.class);
+					    Map<?, ?> respuesta = (Map<?, ?>)consultarCUITMethod.invoke(instance, taxID, invoiceDate);
+					    // OP#8653: FECred solo informa "Corresponde" si ARCA respondio. Si no respondio,
+					    // se trata como error de validacion (ver catch)
+					    if(respuesta == null || !respuesta.containsKey("Corresponde"))
+					    	throw new Exception("WSFECRED sin respuesta de ARCA para el CUIT " + taxID);
 					}
 					
 					boolean isMiPyme = false;
