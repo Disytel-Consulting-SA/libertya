@@ -267,7 +267,12 @@ public class WAttachment extends Window implements EventListener
 		// dREHER TODO: ver de que se maximize segun tamaño de la pestaña del explorador (idem ventanas normales)
 		this.setWidth("100%"); // 700px // dREHER Ene 25 -> 900px
 		this.setHeight("100%"); // 700px // 600px
-		this.setMaximized(true); // true
+		// El padre directo de la ventana (div "!real" del Tabpanel) no tiene alto propio,
+		// por lo que un 100% relativo a el queda en 0px y la ventana se ve en blanco.
+		// En absoluto, el 100% se calcula contra el Tabpanel (height:100%; position:relative).
+		this.setStyle("position: absolute; top: 0; left: 0;");
+		// Sin setMaximized(true): en modo embedded ZK copia el alto del padre (0px), y al no
+		// haber titulo (showEmbedded lo quita) tampoco existe el boton maximizar y su JS falla.
 		
 		this.setTitle("Attachment");
 		this.setClosable(false); // true
