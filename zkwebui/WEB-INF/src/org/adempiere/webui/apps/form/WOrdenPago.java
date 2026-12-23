@@ -2229,6 +2229,7 @@ public class WOrdenPago extends ADForm implements ValueChangeListener, TableMode
 		System.out.println("WOrdenPago.tableChanged: " + arg0);
 		if ( (arg0.getColumn() == m_model.m_facturasTableModel.getColumnCount() - 1) || (arg0.getColumn() == m_model.m_facturasTableModel.getColumnCount() - 2) ){
 			// Se actualizó el monto manual
+			m_model.getErrorConversionMoneda(); // OP#8787 descarta un mensaje viejo
 			for (int row = arg0.getFirstRow(); row <= arg0.getLastRow() && row < m_model.m_facturas.size(); row++) {
 				ResultItemFactura rif = (ResultItemFactura)m_model.m_facturas.get(row);
 				int currency_ID_To = (Integer) m_model.m_facturas.get(row).getItem(m_model.m_facturasTableModel.getCurrencyColIdx());
@@ -2239,6 +2240,11 @@ public class WOrdenPago extends ADForm implements ValueChangeListener, TableMode
 					m_model.actualizarPagarCurrencyConPagar(row,rif,currency_ID_To, false);
 				}
 				m_model.m_facturasTableModel.fireTableDataChanged();	
+			}
+			// OP#8787 Si alguna conversi\u00f3n no pudo hacerse por falta de tasa de cambio, se informa al usuario
+			String errorConversion = m_model.getErrorConversionMoneda();
+			if (errorConversion != null) {
+				showError(errorConversion);
 			}
 			resetModel();
 		}
