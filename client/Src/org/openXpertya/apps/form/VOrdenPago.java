@@ -2431,6 +2431,11 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
 		m_model.setCintoloInclude(include);
 	}
 
+	/** OP#8787 Tipo de documento elegido para el comprobante de diferencia de cambio, 0 = valor por defecto */
+	public void setCintoloExchangeDifDocTypeID(int docTypeID) {
+		m_model.setCintoloExchangeDifDocTypeID(docTypeID);
+	}
+
 	/**
 	 * OP#8516 Muestra un aviso de que se esta generando el recibo o la orden de pago, para que el usuario
 	 * sepa que el programa no esta colgado mientras se completa el comprobante. El proceso corre en el hilo

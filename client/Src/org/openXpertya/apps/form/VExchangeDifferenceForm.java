@@ -19,7 +19,10 @@ import org.compiere.swing.CButton;
 import org.compiere.swing.CCheckBox;
 import org.compiere.swing.CDialog;
 import org.compiere.swing.CLabel;
+import org.openXpertya.model.AllocationGenerator;
 import org.openXpertya.util.DisplayType;
+import org.openXpertya.util.Env;
+import org.openXpertya.util.KeyNamePair;
 
 public class VExchangeDifferenceForm extends CDialog implements ActionListener {
     VOrdenPago ordenCobro; // OP#8516: recibo (VOrdenCobro) u orden de pago
@@ -32,6 +35,10 @@ public class VExchangeDifferenceForm extends CDialog implements ActionListener {
     private CButton okButton;
     private CButton cancelButton;
     private CLabel lblNota; // OP#8516 nota informativa al pie del dialogo
+    // OP#8787 Tipo de documento del comprobante de diferencia de cambio (solo recibos, y solo si se emite)
+    private CLabel lblDocType;
+    @SuppressWarnings("rawtypes")
+    private javax.swing.JComboBox cmbDocType;
     
 	private final javax.swing.JPanel contentPanel = new JPanel();
 
@@ -142,6 +149,28 @@ public class VExchangeDifferenceForm extends CDialog implements ActionListener {
             }
         });
 		panel.add(chckbxEmit);
+		
+		// OP#8787 En recibos, al emitir el usuario puede elegir el tipo de documento (nota de d\u00e9bito o cr\u00e9dito,
+		// fiscal o interna). Si no toca nada se mantiene el valor por defecto.
+		if (!isPurchase) {
+			lblDocType = new CLabel("Tipo de documento:");
+			lblDocType.setBounds(24, 126, 140, 22);
+			panel.add(lblDocType);
+			cmbDocType = new javax.swing.JComboBox();
+			cmbDocType.addItem(new KeyNamePair(0, "Por defecto (configuraci\u00f3n actual)"));
+			boolean isCredit = exchangeDif != null && exchangeDif.signum() < 0;
+			for (KeyNamePair docType : AllocationGenerator.getExchangeDifDocTypes(Env.getCtx(), isCredit)) {
+				cmbDocType.addItem(docType);
+			}
+			cmbDocType.setBounds(170, 126, 355, 22);
+			panel.add(cmbDocType);
+			setDocTypeVisible(shouldEmit);
+			chckbxEmit.addItemListener(new ItemListener() {
+				public void itemStateChanged(ItemEvent e) {
+					setDocTypeVisible(chckbxEmit.isSelected());
+				}
+			});
+		}
 		{
 			CLabel lblNewLabel_1 = new CLabel("Límite %:");
 			lblNewLabel_1.setBounds(24, 53, 100, 22);
@@ -170,6 +199,19 @@ public class VExchangeDifferenceForm extends CDialog implements ActionListener {
 	}
 	
 	/**
+	 * OP#8787 Muestra u oculta la elecci\u00f3n del tipo de documento: solo se ve cuando se tilda Emitir.
+	 */
+	private void setDocTypeVisible(boolean visible) {
+		if (cmbDocType != null) {
+			lblDocType.setVisible(visible);
+			cmbDocType.setVisible(visible);
+			if (!visible) {
+				cmbDocType.setSelectedIndex(0);
+			}
+		}
+	}
+	
+	/**
 	 * OP#8516 Muestra una nota informativa al pie del diálogo.
 	 */
 	public void setNota(String nota) {
@@ -192,6 +234,12 @@ public class VExchangeDifferenceForm extends CDialog implements ActionListener {
 			// Se settean los valores de Emitir / Incluir en la Vista y el Modelo.
 			this.ordenCobro.setCintoloEmit(chckbxEmit.isSelected());
 			this.ordenCobro.setCintoloInclude(chckbxInclude.isSelected());
+			// OP#8787 Tipo de documento elegido (0 = valor por defecto)
+			int docTypeID = 0;
+			if (cmbDocType != null && chckbxEmit.isSelected() && cmbDocType.getSelectedItem() instanceof KeyNamePair) {
+				docTypeID = ((KeyNamePair) cmbDocType.getSelectedItem()).getKey();
+			}
+			this.ordenCobro.setCintoloExchangeDifDocTypeID(docTypeID);
 			this.ordenCobro.setContinue(true);
 			
 			// Se cierra la venana

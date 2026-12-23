@@ -1521,6 +1521,8 @@ public class VOrdenCobroModel extends VOrdenPagoModel {
 		// dREHER sep 24, aviso al generador si debe incluir/emitir dif de cambio
 		getPoGenerator().setInclude(isCintoloInclude);
 		getPoGenerator().setEmit(isCintoloEmit);
+		// OP#8787 solo aplica cuando se emite
+		getPoGenerator().setExchangeDifDocTypeID(isCintoloEmit ? cintoloExchangeDifDocTypeID : 0);
 		
 		// Se crean las líneas de imputación entre las facturas y los pagos
 		getPoGenerator().generateLines();

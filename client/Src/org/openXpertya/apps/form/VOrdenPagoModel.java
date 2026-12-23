@@ -1312,6 +1312,8 @@ public class VOrdenPagoModel {
 	protected BigDecimal exchangeDifferenceLimit = BigDecimal.ZERO;
     protected boolean isCintoloEmit = false;
     protected boolean isCintoloInclude = false;
+    /** OP#8787 Tipo de documento elegido para el comprobante de diferencia de cambio (0 = valor por defecto) */
+    protected int cintoloExchangeDifDocTypeID = 0;
 
 	protected boolean m_esPagoNormal = true;
 	protected BigDecimal m_montoPagoAnticipado = null;
@@ -5156,6 +5158,19 @@ public class VOrdenPagoModel {
 	public void setCintoloInclude(boolean include) {
 		this.isCintoloInclude = include;
 		poGenerator.setInclude(include);
+	}
+	
+	public int getCintoloExchangeDifDocTypeID() {
+		return this.cintoloExchangeDifDocTypeID;
+	}
+	
+	/**
+	 * OP#8787 Tipo de documento elegido por el usuario para el comprobante de diferencia de cambio del recibo
+	 * @param docTypeID tipo de documento, 0 para usar el valor por defecto
+	 */
+	public void setCintoloExchangeDifDocTypeID(int docTypeID) {
+		this.cintoloExchangeDifDocTypeID = docTypeID;
+		poGenerator.setExchangeDifDocTypeID(docTypeID);
 	}
 	//--------------------------------------- CINTOLO END --------------------------------------- 
 

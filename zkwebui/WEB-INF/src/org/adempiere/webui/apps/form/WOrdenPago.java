@@ -1562,6 +1562,11 @@ public class WOrdenPago extends ADForm implements ValueChangeListener, TableMode
     	isCintoloInclude = include;
     	m_model.setCintoloInclude(include);
     }
+
+    /** OP#8787 Tipo de documento elegido para el comprobante de diferencia de cambio, 0 = valor por defecto */
+    public void setCintoloExchangeDifDocTypeID(int docTypeID) {
+    	m_model.setCintoloExchangeDifDocTypeID(docTypeID);
+    }
     
     protected Map<String, ValueNamePair> paymentRules;
     

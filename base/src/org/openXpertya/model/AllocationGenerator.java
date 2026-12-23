@@ -82,6 +82,12 @@ public class AllocationGenerator {
 	// Variables CINTOLO
 	protected boolean emit = false;
 	protected boolean include = false;
+	/**
+	 * OP#8787 Tipo de documento (nota de débito/crédito fiscal o comprobante interno) elegido por el usuario para el
+	 * comprobante de diferencia de cambio de un recibo. Si es 0 se mantiene el comportamiento por defecto, que lo
+	 * determina la configuración de diferencia de cambio.
+	 */
+	protected int exchangeDifDocTypeID = 0;
 	protected static int PESOS_ARG = 118;
 	
 	// dREHER
@@ -145,6 +151,53 @@ public class AllocationGenerator {
 
 	public void setInclude(boolean include) {
 		this.include = include;
+	}
+
+	public int getExchangeDifDocTypeID() {
+		return exchangeDifDocTypeID;
+	}
+
+	/**
+	 * OP#8787 Tipos de documento entre los que el usuario puede elegir para el comprobante de diferencia de cambio de
+	 * un recibo: notas de d\u00e9bito (o de cr\u00e9dito, si la diferencia es a favor del cliente), fiscales o internas, de
+	 * la compa\u00f1\u00eda y de la organizaci\u00f3n actual.
+	 * 
+	 * @param ctx
+	 *            contexto
+	 * @param isCredit
+	 *            true si la diferencia es a favor del cliente (nota de cr\u00e9dito)
+	 * @return lista de pares ID / nombre, ordenada por nombre
+	 */
+	public static java.util.List<org.openXpertya.util.KeyNamePair> getExchangeDifDocTypes(java.util.Properties ctx, boolean isCredit) {
+		java.util.List<org.openXpertya.util.KeyNamePair> list = new java.util.ArrayList<org.openXpertya.util.KeyNamePair>();
+		String sql = "SELECT C_DocType_ID, Name FROM C_DocType WHERE AD_Client_ID = ? AND AD_Org_ID IN (0, ?) "
+				+ "AND IsActive = 'Y' AND IsSOTrx = 'Y' AND DocBaseType = ? AND DocTypeKey LIKE ? ORDER BY Name";
+		java.sql.PreparedStatement ps = null;
+		java.sql.ResultSet rs = null;
+		try {
+			ps = DB.prepareStatement(sql, null);
+			ps.setInt(1, Env.getAD_Client_ID(ctx));
+			ps.setInt(2, Env.getAD_Org_ID(ctx));
+			ps.setString(3, isCredit ? MDocType.DOCBASETYPE_ARCreditMemo : MDocType.DOCBASETYPE_ARInvoice);
+			ps.setString(4, isCredit ? "CCN%" : "CDN%");
+			rs = ps.executeQuery();
+			while (rs.next()) {
+				list.add(new org.openXpertya.util.KeyNamePair(rs.getInt(1), rs.getString(2)));
+			}
+		} catch (Exception e) {
+			CLogger.get().log(java.util.logging.Level.SEVERE, "getExchangeDifDocTypes", e);
+		} finally {
+			try { if (rs != null) rs.close(); } catch (Exception e) { }
+			try { if (ps != null) ps.close(); } catch (Exception e) { }
+		}
+		return list;
+	}
+
+	/**
+	 * OP#8787 Tipo de documento elegido para el comprobante de diferencia de cambio, 0 para usar el valor por defecto
+	 */
+	public void setExchangeDifDocTypeID(int exchangeDifDocTypeID) {
+		this.exchangeDifDocTypeID = exchangeDifDocTypeID;
 	}
 
 	/**
@@ -2653,7 +2706,27 @@ public class AllocationGenerator {
 		// TODO: Si las propuestas de diferencias de cambio NO se completan en forma secuencial
 		// y son fiscales, tenemos problemas con AFIP / Controlador Fiscal
 		// esto obliga a renumerar en orden secuencial
-		if(isFiscal || isForCurrentAccount) {
+		// OP#8787 El usuario puede elegir el tipo de documento del comprobante de diferencia de cambio
+		MDocType chosenDocType = null;
+		if(exchangeDifDocTypeID > 0) {
+			chosenDocType = MDocType.get(getCtx(), exchangeDifDocTypeID);
+			if(chosenDocType == null) {
+				throw new Exception("No se encontr\u00f3 el tipo de documento elegido para la diferencia de cambio (ID " + exchangeDifDocTypeID + ")");
+			}
+			String expectedBase = isCredit ? MDocType.DOCBASETYPE_ARCreditMemo : MDocType.DOCBASETYPE_ARInvoice;
+			if(!expectedBase.equals(chosenDocType.getDocBaseType())) {
+				throw new Exception("El tipo de documento elegido (" + chosenDocType.getName() + ") no corresponde a una "
+						+ (isCredit ? "nota de cr\u00e9dito" : "nota de d\u00e9bito") + " por diferencia de cambio");
+			}
+		}
+		
+		if(chosenDocType != null) {
+			invoice.setC_DocTypeTarget_ID(chosenDocType.getC_DocType_ID());
+			// Si es fiscal se completan letra, n\u00famero y datos de AFIP; si es interno no lleva punto de venta ni letra
+			if(LOCALE_AR_ACTIVE && chosenDocType.isFiscalDocument()) {
+				invoice = addLocaleARData(invoice, isCredit);
+			}
+		} else if(isFiscal || isForCurrentAccount) {
 			
 			int ptoVenta = 0;
 			
