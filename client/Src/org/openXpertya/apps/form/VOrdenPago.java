@@ -880,7 +880,7 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
      * modificarla.
      */
     protected void createTasaCambio() {
-    	lblTasaCambio = new javax.swing.JLabel("Tasa de cambio:");
+    	lblTasaCambio = new javax.swing.JLabel("Tasa de cambio del comprobante:");
     	txtTasaCambio = new VNumber();
     	txtTasaCambio.setDisplayType(DisplayType.CostPrice);
     	txtTasaCambio.setReadWrite(false);
@@ -901,7 +901,8 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
 			}
 		});
     	txtTasaCambio.setToolTipText("Tasa de cambio del comprobante (moneda de la compañía por unidad de moneda extranjera). "
-    			+ "Se propone la tasa del día y puede modificarse.");
+    			+ "Se propone la tasa del día y puede modificarse. No es la tasa del cobro o pago en moneda extranjera: "
+    			+ "esa se ingresa junto a la moneda, en la pestaña de medios de pago.");
     	txtTasaCambio.addVetoableChangeListener(new VetoableChangeListener() {
 			@Override
 			public void vetoableChange(PropertyChangeEvent evt) throws PropertyVetoException {
@@ -957,6 +958,11 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
     	}
     	Integer cur = (Integer) cboCurrency.getValue();
     	boolean foreign = cur != null && cur > 0 && cur != m_C_Currency_ID;
+    	// La tasa del cobro/pago solo se muestra cuando la moneda elegida es extranjera, para no confundirla con
+    	// la tasa del comprobante de la cabecera
+    	lblTasaMedioPago.setText(m_model.isSOTrx() ? "Tasa de cambio del cobro:" : "Tasa de cambio del pago:");
+    	lblTasaMedioPago.setVisible(foreign);
+    	txtTasaMedioPago.setVisible(foreign);
     	if (!foreign) {
     		txtTasaMedioPago.setValue(null);
     		txtTasaMedioPago.setReadWrite(false);
@@ -1154,10 +1160,13 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
      */
     protected void createCamProyPanel(){
         // OP#8516 El combo Moneda se agrupa con la tasa de cambio del pago
-        lblTasaMedioPago = new javax.swing.JLabel("Tasa de cambio:");
+        lblTasaMedioPago = new javax.swing.JLabel("Tasa de cambio del cobro/pago:");
+        // Solo se muestra cuando el medio de pago es en moneda extranjera (ver refrescarTasaMedioPago)
+        lblTasaMedioPago.setVisible(false);
         txtTasaMedioPago = new VNumber();
         txtTasaMedioPago.setDisplayType(DisplayType.CostPrice);
         txtTasaMedioPago.setReadWrite(false);
+        txtTasaMedioPago.setVisible(false);
         // Al cambiar la tasa se vuelve a sugerir el importe del pago (saldo en pesos / tasa)
         txtTasaMedioPago.addVetoableChangeListener(new VetoableChangeListener() {
 			@Override
@@ -1165,8 +1174,9 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
 				updatePayAmt(getModel().getSaldoMediosPago());
 			}
 		});
-        txtTasaMedioPago.setToolTipText("Tasa de cambio con la que se paga en moneda extranjera (moneda de la compañía por unidad "
-        		+ "de moneda extranjera). Se propone la tasa del día y puede modificarse.");
+        txtTasaMedioPago.setToolTipText("Tasa de cambio con la que se cobra o se paga en moneda extranjera (moneda de la compañía por unidad "
+        		+ "de moneda extranjera). Se propone la tasa del día y puede modificarse. Es distinta de la tasa del comprobante: "
+        		+ "la diferencia entre ambas genera la diferencia de cambio.");
         panelMonedaTasa = new javax.swing.JPanel();
         panelMonedaTasa.setOpaque(false);
         panelMonedaTasa.setLayout(new javax.swing.BoxLayout(panelMonedaTasa, javax.swing.BoxLayout.X_AXIS));
