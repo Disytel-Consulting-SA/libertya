@@ -88,7 +88,11 @@ public class AllocationGenerator {
 	 * determina la configuración de diferencia de cambio.
 	 */
 	protected int exchangeDifDocTypeID = 0;
-	protected static int PESOS_ARG = 118;
+	/** Moneda de la compañía (antes fija en pesos argentinos, id 118). En Argentina sigue siendo 118. */
+	protected int getCompanyCurrencyID() {
+		int currencyID = Env.getContextAsInt(getCtx(), "$C_Currency_ID");
+		return currencyID > 0 ? currencyID : 118;
+	}
 	
 	// dREHER
 	private static boolean SHOW_DEBUG = true;
@@ -841,7 +845,7 @@ public class AllocationGenerator {
 			MInvoice invoice = new MInvoice(Env.getCtx(), doc.getId(), getTrxName());
 
 			// Si es factura en $ARS
-			if(this.getDiffExchange()!=null && invoice.getC_Currency_ID() == PESOS_ARG) { // && !this.isInclude() && this.isEmit()) {
+			if(this.getDiffExchange()!=null && invoice.getC_Currency_ID() == getCompanyCurrencyID()) { // && !this.isInclude() && this.isEmit()) {
 				
 				isDiffCintolo = true;
 				
@@ -1973,7 +1977,7 @@ public class AllocationGenerator {
 			// dREHER
 			isCredit = amt.compareTo(BigDecimal.ZERO) < 0;
 			int C_Currency_ID = isCredit?getCreditsCurrency():getDebitsCurrency();
-			boolean isFiscal = C_Currency_ID == PESOS_ARG && include; // todo: ver bien
+			boolean isFiscal = C_Currency_ID == getCompanyCurrencyID() && include; // todo: ver bien
 			
 			createInvoice = isCredit?credit == null:debit==null;
 			if(createInvoice){
@@ -2081,11 +2085,11 @@ public class AllocationGenerator {
 		
 		int C_Currency_ID = getCreditsCurrency();
 		
-		boolean isFiscal = C_Currency_ID == PESOS_ARG && include; // todo: ver bien
-		boolean isForCurrentAccount = C_Currency_ID == PESOS_ARG; 
+		boolean isFiscal = C_Currency_ID == getCompanyCurrencyID() && include; // todo: ver bien
+		boolean isForCurrentAccount = C_Currency_ID == getCompanyCurrencyID(); 
 		boolean isCredit = amt.compareTo(Env.ZERO) < 0;
 		
-		if(C_Currency_ID != PESOS_ARG && !include) {
+		if(C_Currency_ID != getCompanyCurrencyID() && !include) {
 			// TODO: Acomodar el string con su traducción.
 			throw new Exception("Cobro en moneda extranjera debe 'incluir' siempre.");
 		}
@@ -2134,7 +2138,7 @@ public class AllocationGenerator {
 						+ (isCredit? "de crédito" : "de débito") + " válida");
 			}
 			inv.setM_PriceList_ID(priceListID);
-			inv.setC_Currency_ID(PESOS_ARG);
+			inv.setC_Currency_ID(getCompanyCurrencyID());
 
 			// dREHER esto se calcula al final cuando se agregan las lineas del comprobante
 			inv.setGrandTotal(amt);
@@ -2626,14 +2630,14 @@ public class AllocationGenerator {
 		if(exchangeRateComprobante != null && exchangeRateComprobante.signum() > 0) {
 			return exchangeRateComprobante;
 		}
-		BigDecimal rate = MConversionRate.getRate(100, PESOS_ARG, getAllocationHdr().getDateTrx(), 0, Env.getAD_Client_ID(getCtx()), Env.getAD_Org_ID(ctx));
+		BigDecimal rate = MConversionRate.getRate(100, getCompanyCurrencyID(), getAllocationHdr().getDateTrx(), 0, Env.getAD_Client_ID(getCtx()), Env.getAD_Org_ID(ctx));
 		return rate != null ? rate : Env.ZERO;
 	}
 
 	private int getCreditsCurrency() {
-		int currency = PESOS_ARG;
+		int currency = getCompanyCurrencyID();
 		for(Document doc: getCredits()) {
-			if(doc.getCurrencyId() != PESOS_ARG)
+			if(doc.getCurrencyId() != getCompanyCurrencyID())
 				return doc.getCurrencyId();
 		}
 		return currency;
@@ -2641,9 +2645,9 @@ public class AllocationGenerator {
 	
 	// TODO: Mejorar la lógica de este método. Debe retornar la moneda en la que se está pagando las facturas.
 	private int getDebitsCurrency() {
-		int currency = PESOS_ARG;
+		int currency = getCompanyCurrencyID();
 		for(Document doc: getDebits()) {
-			if(doc.getCurrencyId() != PESOS_ARG)
+			if(doc.getCurrencyId() != getCompanyCurrencyID())
 				return doc.getCurrencyId();
 		}
 		return currency;
