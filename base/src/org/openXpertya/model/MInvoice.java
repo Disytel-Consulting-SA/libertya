@@ -2654,6 +2654,30 @@ public class MInvoice extends X_C_Invoice implements DocAction, Authorization, C
 				}
 			}
 
+			/**
+			 * OP#8787 Si llego hasta aca sin numero de comprobante (por ejemplo, el tipo de documento no
+			 * tiene secuencia que lo sugiera), intentar completarlo desde los digitos finales del
+			 * DocumentNo. Solo actua cuando NumeroComprobante es 0, ignora los delimitadores < > del
+			 * numero sugerido y nunca bloquea el guardado: si no puede determinarlo, se mantiene la
+			 * validacion de rango de mas abajo.
+			 */
+			if (getNumeroComprobante() == 0 && !Util.isEmpty(getDocumentNo(), true)) {
+				java.util.regex.Matcher mNro = java.util.regex.Pattern.compile("(\\d+)$")
+						.matcher(getDocumentNo().replace("<", "").replace(">", "").trim());
+				if (mNro.find()) {
+					String digitos = mNro.group(1);
+					// El numero de comprobante ocupa los ultimos 8 digitos
+					if (digitos.length() > 8) {
+						digitos = digitos.substring(digitos.length() - 8);
+					}
+					try {
+						setNumeroComprobante(Integer.parseInt(digitos));
+					} catch (NumberFormatException e) {
+						log.fine("No se pudo obtener NumeroComprobante desde DocumentNo=" + getDocumentNo());
+					}
+				}
+			}
+
 			if (!(getNumeroComprobante() > 0 && getNumeroComprobante() < 1000000000)) {
 				log.saveError("SaveError", Msg.getMsg(
 						getCtx(),

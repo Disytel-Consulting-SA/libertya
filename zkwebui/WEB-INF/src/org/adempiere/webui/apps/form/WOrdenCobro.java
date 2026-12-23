@@ -286,6 +286,7 @@ public class WOrdenCobro extends WOrdenPago {
     		shouldContinue = true;
     		isCintoloEmit = false;
     		isCintoloInclude = false;
+    		setCintoloExchangeDifDocTypeID(0);
 			if(m_model.isAdjustmentClause() 
 					&& m_model.getExchangeDifference() != null && m_model.getExchangeDifference().signum() != 0) {
 				WExchangeDifferenceForm diffDialog;

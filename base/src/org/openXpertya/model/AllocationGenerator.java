@@ -82,6 +82,12 @@ public class AllocationGenerator {
 	// Variables CINTOLO
 	protected boolean emit = false;
 	protected boolean include = false;
+	/**
+	 * OP#8787 Tipo de documento (nota de débito/crédito fiscal o comprobante interno) elegido por el usuario para el
+	 * comprobante de diferencia de cambio de un recibo. Si es 0 se mantiene el comportamiento por defecto, que lo
+	 * determina la configuración de diferencia de cambio.
+	 */
+	protected int exchangeDifDocTypeID = 0;
 	protected static int PESOS_ARG = 118;
 	
 	// dREHER
@@ -145,6 +151,86 @@ public class AllocationGenerator {
 
 	public void setInclude(boolean include) {
 		this.include = include;
+	}
+
+	/**
+	 * OP#8787 Letra de comprobante que corresponde al cliente seg\u00fan las categor\u00edas de IVA de la compa\u00f1\u00eda y del
+	 * cliente.
+	 * 
+	 * @return la letra (A, B, E...) o null si no puede determinarse
+	 */
+	public static String getLetraCliente(java.util.Properties ctx, MBPartner bPartner) {
+		try {
+			Integer categoriaIVAclient = CalloutInvoiceExt.darCategoriaIvaClient();
+			Integer categoriaIVACustomer = bPartner == null ? null : bPartner.getC_Categoria_Iva_ID();
+			if (categoriaIVAclient == null || categoriaIVAclient == 0 || categoriaIVACustomer == null
+					|| categoriaIVACustomer == 0) {
+				return null;
+			}
+			Integer letraID = CalloutInvoiceExt.darLetraComprobante(categoriaIVACustomer, categoriaIVAclient);
+			if (letraID == null || letraID == 0) {
+				return null;
+			}
+			return new MLetraComprobante(ctx, letraID, null).getLetra();
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	public int getExchangeDifDocTypeID() {
+		return exchangeDifDocTypeID;
+	}
+
+	/**
+	 * OP#8787 Tipos de documento entre los que el usuario puede elegir para el comprobante de diferencia de cambio de
+	 * un recibo: notas de d\u00e9bito (o de cr\u00e9dito, si la diferencia es a favor del cliente), fiscales o internas, de
+	 * la compa\u00f1\u00eda y de la organizaci\u00f3n actual.
+	 * 
+	 * @param ctx
+	 *            contexto
+	 * @param isCredit
+	 *            true si la diferencia es a favor del cliente (nota de cr\u00e9dito)
+	 * @param bPartner
+	 *            cliente del recibo: de los tipos fiscales solo se listan los de la letra que le corresponde
+	 * @return lista de pares ID / nombre, ordenada por nombre
+	 */
+	public static java.util.List<org.openXpertya.util.KeyNamePair> getExchangeDifDocTypes(java.util.Properties ctx, boolean isCredit, MBPartner bPartner) {
+		String letraCliente = getLetraCliente(ctx, bPartner);
+		java.util.List<org.openXpertya.util.KeyNamePair> list = new java.util.ArrayList<org.openXpertya.util.KeyNamePair>();
+		String sql = "SELECT C_DocType_ID, Name FROM C_DocType WHERE AD_Client_ID = ? AND AD_Org_ID IN (0, ?) "
+				+ "AND IsActive = 'Y' AND IsSOTrx = 'Y' AND DocBaseType = ? AND DocTypeKey LIKE ? ORDER BY Name";
+		java.sql.PreparedStatement ps = null;
+		java.sql.ResultSet rs = null;
+		try {
+			ps = DB.prepareStatement(sql, null);
+			ps.setInt(1, Env.getAD_Client_ID(ctx));
+			ps.setInt(2, Env.getAD_Org_ID(ctx));
+			ps.setString(3, isCredit ? MDocType.DOCBASETYPE_ARCreditMemo : MDocType.DOCBASETYPE_ARInvoice);
+			ps.setString(4, isCredit ? "CCN%" : "CDN%");
+			rs = ps.executeQuery();
+			while (rs.next()) {
+				// Los fiscales llevan la letra en la secuencia (A, B, E...): solo la que corresponde al cliente.
+				// Los internos no tienen letra y se listan siempre.
+				String letra = MDocType.get(ctx, rs.getInt(1)).getLetter();
+				if (letraCliente != null && letra != null && !letra.equals(letraCliente)) {
+					continue;
+				}
+				list.add(new org.openXpertya.util.KeyNamePair(rs.getInt(1), rs.getString(2)));
+			}
+		} catch (Exception e) {
+			CLogger.get().log(java.util.logging.Level.SEVERE, "getExchangeDifDocTypes", e);
+		} finally {
+			try { if (rs != null) rs.close(); } catch (Exception e) { }
+			try { if (ps != null) ps.close(); } catch (Exception e) { }
+		}
+		return list;
+	}
+
+	/**
+	 * OP#8787 Tipo de documento elegido para el comprobante de diferencia de cambio, 0 para usar el valor por defecto
+	 */
+	public void setExchangeDifDocTypeID(int exchangeDifDocTypeID) {
+		this.exchangeDifDocTypeID = exchangeDifDocTypeID;
 	}
 
 	/**
@@ -2232,6 +2318,13 @@ public class AllocationGenerator {
 		if(exchangeDifJournalByInvoice == null || exchangeDifJournalByInvoice.isEmpty()) {
 			return;
 		}
+		// OP#8787 Por defecto (definici\u00f3n de SIASA, opci\u00f3n 2) se genera un par D\u00e9bito + Cr\u00e9dito de Proveedor visible en
+		// la cuenta corriente. La preferencia DIF_CAMBIO_ANTICIPOS_MODO = ASIENTO vuelve al asiento del mayor.
+		String modo = MPreference.GetCustomPreferenceValue("DIF_CAMBIO_ANTICIPOS_MODO", Env.getAD_Client_ID(getCtx()));
+		if(!"ASIENTO".equalsIgnoreCase(modo == null ? "" : modo.trim())) {
+			generateDebitCreditPairPurchases();
+			return;
+		}
 		BigDecimal total = Env.ZERO;
 		for(BigDecimal v : exchangeDifJournalByInvoice.values()) {
 			total = total.add(v);
@@ -2309,7 +2402,32 @@ public class AllocationGenerator {
 		}
 	}
 
+	/**
+	 * OP#8787 Registra la diferencia de cambio de lo cancelado con anticipos en la misma moneda de la factura como un
+	 * par D\u00e9bito de Proveedor (VID) + Cr\u00e9dito de Proveedor (VDC) por el mismo monto, que se imputan entre s\u00ed dentro de
+	 * esta asignaci\u00f3n. Quedan como documentos visibles en la cuenta corriente del proveedor, con el detalle por factura,
+	 * sin alterar el saldo. Si solo se emite quedan en borrador como propuesta; si se incluye, se completan.
+	 */
+	protected void generateDebitCreditPairPurchases() throws Exception {
+		java.util.LinkedHashMap<Integer, BigDecimal> montos = new java.util.LinkedHashMap<Integer, BigDecimal>();
+		for(java.util.Map.Entry<Integer, BigDecimal> e : exchangeDifJournalByInvoice.entrySet()) {
+			if(e.getValue() != null && e.getValue().signum() != 0) {
+				montos.put(e.getKey(), e.getValue().abs());
+			}
+		}
+		if(montos.isEmpty()) {
+			return;
+		}
+		String detalle = "ajuste interno por anticipos en la misma moneda de la factura";
+		createExchangeDifDocumentPurchases(false, montos, detalle);
+		createExchangeDifDocumentPurchases(true, montos, detalle);
+	}
+
 	private void createExchangeDifDocumentPurchases(boolean isCredit, java.util.Map<Integer, BigDecimal> difs) throws Exception {
+		createExchangeDifDocumentPurchases(isCredit, difs, null);
+	}
+
+	private void createExchangeDifDocumentPurchases(boolean isCredit, java.util.Map<Integer, BigDecimal> difs, String detalle) throws Exception {
 		int clientID = Env.getAD_Client_ID(getCtx());
 		int companyCurrencyID = Env.getContextAsInt(getCtx(), "$C_Currency_ID");
 
@@ -2360,7 +2478,8 @@ public class AllocationGenerator {
 		inv.setDocStatus(MInvoice.DOCSTATUS_Drafted);
 		inv.setCurrentAccountVerified(true);
 		inv.setUpdateBPBalance(false);
-		inv.setDescription("Diferencia de cambio por Orden de Pago " + hdr.getDocumentNo());
+		inv.setDescription("Diferencia de cambio por Orden de Pago " + hdr.getDocumentNo()
+				+ (Util.isEmpty(detalle, true) ? "" : " - " + detalle));
 		// Marca como diferencia de cambio y traza con la orden de pago que la originó
 		inv.set_Value("Cintolo_Apply_Exchange_Dif", true);
 		inv.set_Value("Cintolo_Exchange_Dif_Receipt", hdr.getC_AllocationHdr_ID());
@@ -2384,7 +2503,8 @@ public class AllocationGenerator {
 			line.setLineNetAmount(amt);
 			line.setDescription("Dif. de cambio por FC " + origin.getDocumentNo() + " fecha de aplicación "
 					+ origin.getDateAcct().toString().substring(0, 10) + " pagada en OP " + hdr.getDocumentNo()
-					+ " " + hdr.getDateAcct().toString().substring(0, 10));
+					+ " " + hdr.getDateAcct().toString().substring(0, 10)
+					+ (Util.isEmpty(detalle, true) ? "" : " (" + detalle + ")"));
 			if(!line.save()) {
 				throw new Exception("No se pudo crear la línea de diferencia de cambio: " + CLogger.retrieveErrorAsString());
 			}
@@ -2653,7 +2773,34 @@ public class AllocationGenerator {
 		// TODO: Si las propuestas de diferencias de cambio NO se completan en forma secuencial
 		// y son fiscales, tenemos problemas con AFIP / Controlador Fiscal
 		// esto obliga a renumerar en orden secuencial
-		if(isFiscal || isForCurrentAccount) {
+		// OP#8787 El usuario puede elegir el tipo de documento del comprobante de diferencia de cambio
+		MDocType chosenDocType = null;
+		if(exchangeDifDocTypeID > 0) {
+			chosenDocType = MDocType.get(getCtx(), exchangeDifDocTypeID);
+			if(chosenDocType == null) {
+				throw new Exception("No se encontr\u00f3 el tipo de documento elegido para la diferencia de cambio (ID " + exchangeDifDocTypeID + ")");
+			}
+			String expectedBase = isCredit ? MDocType.DOCBASETYPE_ARCreditMemo : MDocType.DOCBASETYPE_ARInvoice;
+			if(!expectedBase.equals(chosenDocType.getDocBaseType())) {
+				throw new Exception("El tipo de documento elegido (" + chosenDocType.getName() + ") no corresponde a una "
+						+ (isCredit ? "nota de cr\u00e9dito" : "nota de d\u00e9bito") + " por diferencia de cambio");
+			}
+			// Un comprobante fiscal debe ser de la letra que corresponde al cliente (por ejemplo, A para un responsable inscripto)
+			String letraCliente = getLetraCliente(getCtx(), getBPartner());
+			String letraTipo = chosenDocType.getLetter();
+			if (letraCliente != null && letraTipo != null && !letraTipo.equals(letraCliente)) {
+				throw new Exception("El tipo de documento elegido (" + chosenDocType.getName() + ") es de letra " + letraTipo
+						+ " y al cliente le corresponde la letra " + letraCliente);
+			}
+		}
+		
+		if(chosenDocType != null) {
+			invoice.setC_DocTypeTarget_ID(chosenDocType.getC_DocType_ID());
+			// Si es fiscal se completan letra, n\u00famero y datos de AFIP; si es interno no lleva punto de venta ni letra
+			if(LOCALE_AR_ACTIVE && chosenDocType.isFiscalDocument()) {
+				invoice = addLocaleARData(invoice, isCredit);
+			}
+		} else if(isFiscal || isForCurrentAccount) {
 			
 			int ptoVenta = 0;
 			

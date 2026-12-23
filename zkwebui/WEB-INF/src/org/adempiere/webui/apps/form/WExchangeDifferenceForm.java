@@ -9,13 +9,17 @@ import org.adempiere.webui.component.Checkbox;
 import org.adempiere.webui.component.Grid;
 import org.adempiere.webui.component.GridFactory;
 import org.adempiere.webui.component.Label;
+import org.adempiere.webui.component.Listbox;
+import org.adempiere.webui.component.ListItem;
 import org.adempiere.webui.component.Panel;
 import org.adempiere.webui.component.Row;
 import org.adempiere.webui.component.Rows;
 import org.adempiere.webui.component.Window;
 import org.adempiere.webui.apps.AEnv;
+import org.openXpertya.model.AllocationGenerator;
 import org.openXpertya.util.DisplayType;
 import org.openXpertya.util.Env;
+import org.openXpertya.util.KeyNamePair;
 import org.adempiere.webui.panel.ADForm;
 import org.zkoss.zul.Hbox;
 import org.zkoss.zul.Html;
@@ -47,6 +51,9 @@ public class WExchangeDifferenceForm extends Window implements ActionListener {
     private Label lblExchangeDifPercnt;
     private Checkbox chckbxEmit;
     private Checkbox chckbxInclude;
+    // OP#8787 Tipo de documento del comprobante de diferencia de cambio (solo recibos, y solo si se emite)
+    private Row rowDocType;
+    private Listbox lstDocType;
     private Button okButton;
     private Button cancelButton;
     
@@ -197,7 +204,7 @@ public class WExchangeDifferenceForm extends Window implements ActionListener {
                 	chckbxInclude.setEnabled(false);
                 	chckbxInclude.setSelected(false);
                 }
-				
+				setDocTypeVisible(chckbxEmit.isSelected());
 			}
 		});
 		
@@ -238,6 +245,26 @@ public class WExchangeDifferenceForm extends Window implements ActionListener {
 		row.appendChild(new Space());
 		row.appendChild(chckbxInclude);
 		
+		// OP#8787 En recibos, al emitir el usuario puede elegir el tipo de documento (nota de débito o crédito,
+		// fiscal o interna). Si no toca nada se mantiene el valor por defecto.
+		if (!isPurchase) {
+			lstDocType = new Listbox();
+			lstDocType.setMold("select");
+			lstDocType.setRows(1);
+			lstDocType.appendItem("Por defecto (configuración actual)", Integer.valueOf(0));
+			boolean isCredit = exchangeDif != null && exchangeDif.signum() < 0;
+			for (KeyNamePair docType : AllocationGenerator.getExchangeDifDocTypes(Env.getCtx(), isCredit, ordenCobro.getModel().getBPartner())) {
+				lstDocType.appendItem(docType.getName(), Integer.valueOf(docType.getKey()));
+			}
+			lstDocType.setSelectedIndex(0);
+			
+			rowDocType = rows.newRow();
+			rowDocType.appendChild(new Label("Tipo de documento:"));
+			rowDocType.appendChild(lstDocType);
+			rowDocType.setSpans("1,3");
+			rowDocType.setVisible(shouldEmit);
+		}
+		
 		row = rows.newRow();
 		row.setSpans("4");
 		row.appendChild(new Space());
@@ -247,6 +274,18 @@ public class WExchangeDifferenceForm extends Window implements ActionListener {
 		grid.appendChild(rows);
 		
 		return grid;
+	}
+
+	/**
+	 * OP#8787 Muestra u oculta la elección del tipo de documento: solo se ve cuando se tilda Emitir.
+	 */
+	private void setDocTypeVisible(boolean visible) {
+		if (rowDocType != null) {
+			rowDocType.setVisible(visible);
+			if (!visible) {
+				lstDocType.setSelectedIndex(0);
+			}
+		}
 	}
 
 	private void debug(String string) {
@@ -259,6 +298,13 @@ public class WExchangeDifferenceForm extends Window implements ActionListener {
 			// Se settean los valores de Emitir / Incluir en la Vista y el Modelo.
 			this.ordenCobro.setCintoloEmit(chckbxEmit.isSelected());
 			this.ordenCobro.setCintoloInclude(chckbxInclude.isSelected());
+			// OP#8787 Tipo de documento elegido (0 = valor por defecto)
+			int docTypeID = 0;
+			if (lstDocType != null && chckbxEmit.isSelected() && lstDocType.getSelectedItem() != null
+					&& lstDocType.getSelectedItem().getValue() instanceof Integer) {
+				docTypeID = (Integer) lstDocType.getSelectedItem().getValue();
+			}
+			this.ordenCobro.setCintoloExchangeDifDocTypeID(docTypeID);
 			this.ordenCobro.setContinue(true);
 			
 			// Se cierra la ventana

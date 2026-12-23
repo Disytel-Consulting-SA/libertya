@@ -1312,6 +1312,8 @@ public class VOrdenPagoModel {
 	protected BigDecimal exchangeDifferenceLimit = BigDecimal.ZERO;
     protected boolean isCintoloEmit = false;
     protected boolean isCintoloInclude = false;
+    /** OP#8787 Tipo de documento elegido para el comprobante de diferencia de cambio (0 = valor por defecto) */
+    protected int cintoloExchangeDifDocTypeID = 0;
 
 	protected boolean m_esPagoNormal = true;
 	protected BigDecimal m_montoPagoAnticipado = null;
@@ -3370,7 +3372,41 @@ public class VOrdenPagoModel {
 		}
 		
 		
+		// OP#8787 Si no hay tasa de cambio para convertir, no se pisa con nulo el importe en la moneda del comprobante
+		if (manualAmt == null) {
+			registrarErrorConversion(C_Currency_ID, currency_ID_To, fechaACalcular);
+			return;
+		}
 		rif.setManualAmount(manualAmt);
+	}
+
+	/** OP#8787 Mensaje de la \u00faltima conversi\u00f3n de moneda que no pudo realizarse por falta de tasa, null si no hubo */
+	protected String errorConversionMoneda = null;
+
+	/**
+	 * OP#8787 Registra que no se pudo convertir un importe entre dos monedas porque no hay tasa de cambio para la fecha,
+	 * para que la vista se lo informe al usuario.
+	 */
+	protected void registrarErrorConversion(int monedaOrigen, int monedaDestino, Timestamp fecha) {
+		String desde = String.valueOf(monedaOrigen);
+		String hasta = String.valueOf(monedaDestino);
+		try {
+			desde = new MCurrency(m_ctx, monedaOrigen, null).getISO_Code();
+			hasta = new MCurrency(m_ctx, monedaDestino, null).getISO_Code();
+		} catch (Exception e) {
+			// se informan los IDs
+		}
+		errorConversionMoneda = "No hay una tasa de cambio " + desde + "/" + hasta + " para la fecha "
+				+ (fecha == null ? "" : new java.text.SimpleDateFormat("dd/MM/yyyy").format(fecha))
+				+ ". Cargue la tasa de cambio para poder convertir el importe. El importe de la otra moneda se mantiene.";
+		debug(errorConversionMoneda);
+	}
+
+	/** OP#8787 @return el mensaje de la \u00faltima conversi\u00f3n fallida (y lo limpia), null si no hubo ninguna */
+	public String getErrorConversionMoneda() {
+		String msg = errorConversionMoneda;
+		errorConversionMoneda = null;
+		return msg;
 	}
 
 	// dREHER
@@ -3449,6 +3485,11 @@ public class VOrdenPagoModel {
 		}
 		
 		
+		// OP#8787 Si no hay tasa de cambio para convertir, no se pisa con nulo el importe en moneda de la compa\u00f1\u00eda
+		if (manualAmtClientCurrency == null) {
+			registrarErrorConversion(currency_ID_To, C_Currency_ID, fechaACalcular);
+			return;
+		}
 		rif.setManualAmtClientCurrency(manualAmtClientCurrency);
 	}
 
@@ -5156,6 +5197,19 @@ public class VOrdenPagoModel {
 	public void setCintoloInclude(boolean include) {
 		this.isCintoloInclude = include;
 		poGenerator.setInclude(include);
+	}
+	
+	public int getCintoloExchangeDifDocTypeID() {
+		return this.cintoloExchangeDifDocTypeID;
+	}
+	
+	/**
+	 * OP#8787 Tipo de documento elegido por el usuario para el comprobante de diferencia de cambio del recibo
+	 * @param docTypeID tipo de documento, 0 para usar el valor por defecto
+	 */
+	public void setCintoloExchangeDifDocTypeID(int docTypeID) {
+		this.cintoloExchangeDifDocTypeID = docTypeID;
+		poGenerator.setExchangeDifDocTypeID(docTypeID);
 	}
 	//--------------------------------------- CINTOLO END --------------------------------------- 
 

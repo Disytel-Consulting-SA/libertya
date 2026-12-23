@@ -228,9 +228,10 @@ public class WOrdenPago extends ADForm implements ValueChangeListener, TableMode
 		dateTrx.addValueChangeListener(this);
 		
 		// OP#8516 Tasa de cambio del comprobante: se propone la tasa del dia y el usuario puede modificarla
-		txtTasaCambio = new WNumberEditor("ExchangeRate", false, true, true, DisplayType.CostPrice, "Tasa de cambio");
+		txtTasaCambio = new WNumberEditor("ExchangeRate", false, true, true, DisplayType.CostPrice, "Tasa de cambio del comprobante");
 		txtTasaCambio.getComponent().setTooltiptext("Tasa de cambio del comprobante (moneda de la compañía por unidad de moneda extranjera). "
-				+ "Se propone la tasa del día y puede modificarse.");
+				+ "Se propone la tasa del día y puede modificarse. No es la tasa del cobro o pago en moneda extranjera: "
+				+ "esa se ingresa junto a la moneda, en la pestaña de medios de pago.");
 		txtTasaCambio.addValueChangeListener(this);
 		
         radPayTypeStd = new Radio();
@@ -316,9 +317,13 @@ public class WOrdenPago extends ADForm implements ValueChangeListener, TableMode
         addPopupMenu(cboCurrency, true, true, false);
         
         // OP#8516 Tasa de cambio con la que se paga en moneda extranjera (pestaña de formas de pago)
-        txtTasaMedioPago = new WNumberEditor("ExchangeRate", false, false, true, DisplayType.CostPrice, "Tasa de cambio");
-        txtTasaMedioPago.getComponent().setTooltiptext("Tasa de cambio con la que se paga en moneda extranjera (moneda de la compañía por unidad "
-        		+ "de moneda extranjera). Se propone la tasa del día y puede modificarse.");
+        txtTasaMedioPago = new WNumberEditor("ExchangeRate", false, false, true, DisplayType.CostPrice, "Tasa de cambio del cobro/pago");
+        txtTasaMedioPago.getComponent().setTooltiptext("Tasa de cambio con la que se cobra o se paga en moneda extranjera (moneda de la compañía por unidad "
+        		+ "de moneda extranjera). Se propone la tasa del día y puede modificarse. Es distinta de la tasa del comprobante: "
+        		+ "la diferencia entre ambas genera la diferencia de cambio.");
+        // Solo se muestra cuando el medio de pago es en moneda extranjera (ver refrescarTasaMedioPago)
+        txtTasaMedioPago.getLabel().setVisible(false);
+        txtTasaMedioPago.getComponent().setVisible(false);
         
         cmdProcess = new Button();        
         cmdCancel = new Button();
@@ -1557,6 +1562,11 @@ public class WOrdenPago extends ADForm implements ValueChangeListener, TableMode
     	isCintoloInclude = include;
     	m_model.setCintoloInclude(include);
     }
+
+    /** OP#8787 Tipo de documento elegido para el comprobante de diferencia de cambio, 0 = valor por defecto */
+    public void setCintoloExchangeDifDocTypeID(int docTypeID) {
+    	m_model.setCintoloExchangeDifDocTypeID(docTypeID);
+    }
     
     protected Map<String, ValueNamePair> paymentRules;
     
@@ -2219,6 +2229,7 @@ public class WOrdenPago extends ADForm implements ValueChangeListener, TableMode
 		System.out.println("WOrdenPago.tableChanged: " + arg0);
 		if ( (arg0.getColumn() == m_model.m_facturasTableModel.getColumnCount() - 1) || (arg0.getColumn() == m_model.m_facturasTableModel.getColumnCount() - 2) ){
 			// Se actualizó el monto manual
+			m_model.getErrorConversionMoneda(); // OP#8787 descarta un mensaje viejo
 			for (int row = arg0.getFirstRow(); row <= arg0.getLastRow() && row < m_model.m_facturas.size(); row++) {
 				ResultItemFactura rif = (ResultItemFactura)m_model.m_facturas.get(row);
 				int currency_ID_To = (Integer) m_model.m_facturas.get(row).getItem(m_model.m_facturasTableModel.getCurrencyColIdx());
@@ -2229,6 +2240,11 @@ public class WOrdenPago extends ADForm implements ValueChangeListener, TableMode
 					m_model.actualizarPagarCurrencyConPagar(row,rif,currency_ID_To, false);
 				}
 				m_model.m_facturasTableModel.fireTableDataChanged();	
+			}
+			// OP#8787 Si alguna conversi\u00f3n no pudo hacerse por falta de tasa de cambio, se informa al usuario
+			String errorConversion = m_model.getErrorConversionMoneda();
+			if (errorConversion != null) {
+				showError(errorConversion);
 			}
 			resetModel();
 		}
@@ -3523,6 +3539,11 @@ public class WOrdenPago extends ADForm implements ValueChangeListener, TableMode
 		}
 		Integer cur = (Integer) cboCurrency.getValue();
 		boolean foreign = cur != null && cur > 0 && cur != m_C_Currency_ID;
+		// La tasa del cobro/pago solo se muestra cuando la moneda elegida es extranjera, para no confundirla con
+		// la tasa del comprobante de la cabecera
+		txtTasaMedioPago.getLabel().setText(m_model.isSOTrx() ? "Tasa de cambio del cobro" : "Tasa de cambio del pago");
+		txtTasaMedioPago.getLabel().setVisible(foreign);
+		txtTasaMedioPago.getComponent().setVisible(foreign);
 		if (!foreign) {
 			txtTasaMedioPago.setValue(null);
 			txtTasaMedioPago.setReadWrite(false);
