@@ -824,7 +824,7 @@ public class VOrdenCobroModel extends VOrdenPagoModel {
 		boolean isError = false;
 		
 		try {
-			System.out.println("sql Cobro FC= " + sql.toString());
+			log.fine("sql Cobro FC= " + sql.toString());
 			ps = DB.prepareStatement(sql.toString(),trxName,true);
 			
 			// dREHER controlar si debe pasarse el parametro fecha a la consulta
