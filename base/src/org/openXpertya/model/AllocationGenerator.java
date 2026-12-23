@@ -2318,6 +2318,13 @@ public class AllocationGenerator {
 		if(exchangeDifJournalByInvoice == null || exchangeDifJournalByInvoice.isEmpty()) {
 			return;
 		}
+		// OP#8787 Por defecto (definici\u00f3n de SIASA, opci\u00f3n 2) se genera un par D\u00e9bito + Cr\u00e9dito de Proveedor visible en
+		// la cuenta corriente. La preferencia DIF_CAMBIO_ANTICIPOS_MODO = ASIENTO vuelve al asiento del mayor.
+		String modo = MPreference.GetCustomPreferenceValue("DIF_CAMBIO_ANTICIPOS_MODO", Env.getAD_Client_ID(getCtx()));
+		if(!"ASIENTO".equalsIgnoreCase(modo == null ? "" : modo.trim())) {
+			generateDebitCreditPairPurchases();
+			return;
+		}
 		BigDecimal total = Env.ZERO;
 		for(BigDecimal v : exchangeDifJournalByInvoice.values()) {
 			total = total.add(v);
@@ -2395,7 +2402,32 @@ public class AllocationGenerator {
 		}
 	}
 
+	/**
+	 * OP#8787 Registra la diferencia de cambio de lo cancelado con anticipos en la misma moneda de la factura como un
+	 * par D\u00e9bito de Proveedor (VID) + Cr\u00e9dito de Proveedor (VDC) por el mismo monto, que se imputan entre s\u00ed dentro de
+	 * esta asignaci\u00f3n. Quedan como documentos visibles en la cuenta corriente del proveedor, con el detalle por factura,
+	 * sin alterar el saldo. Si solo se emite quedan en borrador como propuesta; si se incluye, se completan.
+	 */
+	protected void generateDebitCreditPairPurchases() throws Exception {
+		java.util.LinkedHashMap<Integer, BigDecimal> montos = new java.util.LinkedHashMap<Integer, BigDecimal>();
+		for(java.util.Map.Entry<Integer, BigDecimal> e : exchangeDifJournalByInvoice.entrySet()) {
+			if(e.getValue() != null && e.getValue().signum() != 0) {
+				montos.put(e.getKey(), e.getValue().abs());
+			}
+		}
+		if(montos.isEmpty()) {
+			return;
+		}
+		String detalle = "ajuste interno por anticipos en la misma moneda de la factura";
+		createExchangeDifDocumentPurchases(false, montos, detalle);
+		createExchangeDifDocumentPurchases(true, montos, detalle);
+	}
+
 	private void createExchangeDifDocumentPurchases(boolean isCredit, java.util.Map<Integer, BigDecimal> difs) throws Exception {
+		createExchangeDifDocumentPurchases(isCredit, difs, null);
+	}
+
+	private void createExchangeDifDocumentPurchases(boolean isCredit, java.util.Map<Integer, BigDecimal> difs, String detalle) throws Exception {
 		int clientID = Env.getAD_Client_ID(getCtx());
 		int companyCurrencyID = Env.getContextAsInt(getCtx(), "$C_Currency_ID");
 
@@ -2446,7 +2478,8 @@ public class AllocationGenerator {
 		inv.setDocStatus(MInvoice.DOCSTATUS_Drafted);
 		inv.setCurrentAccountVerified(true);
 		inv.setUpdateBPBalance(false);
-		inv.setDescription("Diferencia de cambio por Orden de Pago " + hdr.getDocumentNo());
+		inv.setDescription("Diferencia de cambio por Orden de Pago " + hdr.getDocumentNo()
+				+ (Util.isEmpty(detalle, true) ? "" : " - " + detalle));
 		// Marca como diferencia de cambio y traza con la orden de pago que la originó
 		inv.set_Value("Cintolo_Apply_Exchange_Dif", true);
 		inv.set_Value("Cintolo_Exchange_Dif_Receipt", hdr.getC_AllocationHdr_ID());
@@ -2470,7 +2503,8 @@ public class AllocationGenerator {
 			line.setLineNetAmount(amt);
 			line.setDescription("Dif. de cambio por FC " + origin.getDocumentNo() + " fecha de aplicación "
 					+ origin.getDateAcct().toString().substring(0, 10) + " pagada en OP " + hdr.getDocumentNo()
-					+ " " + hdr.getDateAcct().toString().substring(0, 10));
+					+ " " + hdr.getDateAcct().toString().substring(0, 10)
+					+ (Util.isEmpty(detalle, true) ? "" : " (" + detalle + ")"));
 			if(!line.save()) {
 				throw new Exception("No se pudo crear la línea de diferencia de cambio: " + CLogger.retrieveErrorAsString());
 			}
