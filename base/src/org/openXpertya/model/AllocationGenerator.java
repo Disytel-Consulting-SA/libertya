@@ -153,6 +153,30 @@ public class AllocationGenerator {
 		this.include = include;
 	}
 
+	/**
+	 * OP#8787 Letra de comprobante que corresponde al cliente seg\u00fan las categor\u00edas de IVA de la compa\u00f1\u00eda y del
+	 * cliente.
+	 * 
+	 * @return la letra (A, B, E...) o null si no puede determinarse
+	 */
+	public static String getLetraCliente(java.util.Properties ctx, MBPartner bPartner) {
+		try {
+			Integer categoriaIVAclient = CalloutInvoiceExt.darCategoriaIvaClient();
+			Integer categoriaIVACustomer = bPartner == null ? null : bPartner.getC_Categoria_Iva_ID();
+			if (categoriaIVAclient == null || categoriaIVAclient == 0 || categoriaIVACustomer == null
+					|| categoriaIVACustomer == 0) {
+				return null;
+			}
+			Integer letraID = CalloutInvoiceExt.darLetraComprobante(categoriaIVACustomer, categoriaIVAclient);
+			if (letraID == null || letraID == 0) {
+				return null;
+			}
+			return new MLetraComprobante(ctx, letraID, null).getLetra();
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
 	public int getExchangeDifDocTypeID() {
 		return exchangeDifDocTypeID;
 	}
@@ -166,9 +190,12 @@ public class AllocationGenerator {
 	 *            contexto
 	 * @param isCredit
 	 *            true si la diferencia es a favor del cliente (nota de cr\u00e9dito)
+	 * @param bPartner
+	 *            cliente del recibo: de los tipos fiscales solo se listan los de la letra que le corresponde
 	 * @return lista de pares ID / nombre, ordenada por nombre
 	 */
-	public static java.util.List<org.openXpertya.util.KeyNamePair> getExchangeDifDocTypes(java.util.Properties ctx, boolean isCredit) {
+	public static java.util.List<org.openXpertya.util.KeyNamePair> getExchangeDifDocTypes(java.util.Properties ctx, boolean isCredit, MBPartner bPartner) {
+		String letraCliente = getLetraCliente(ctx, bPartner);
 		java.util.List<org.openXpertya.util.KeyNamePair> list = new java.util.ArrayList<org.openXpertya.util.KeyNamePair>();
 		String sql = "SELECT C_DocType_ID, Name FROM C_DocType WHERE AD_Client_ID = ? AND AD_Org_ID IN (0, ?) "
 				+ "AND IsActive = 'Y' AND IsSOTrx = 'Y' AND DocBaseType = ? AND DocTypeKey LIKE ? ORDER BY Name";
@@ -182,6 +209,12 @@ public class AllocationGenerator {
 			ps.setString(4, isCredit ? "CCN%" : "CDN%");
 			rs = ps.executeQuery();
 			while (rs.next()) {
+				// Los fiscales llevan la letra en la secuencia (A, B, E...): solo la que corresponde al cliente.
+				// Los internos no tienen letra y se listan siempre.
+				String letra = MDocType.get(ctx, rs.getInt(1)).getLetter();
+				if (letraCliente != null && letra != null && !letra.equals(letraCliente)) {
+					continue;
+				}
 				list.add(new org.openXpertya.util.KeyNamePair(rs.getInt(1), rs.getString(2)));
 			}
 		} catch (Exception e) {
@@ -2717,6 +2750,13 @@ public class AllocationGenerator {
 			if(!expectedBase.equals(chosenDocType.getDocBaseType())) {
 				throw new Exception("El tipo de documento elegido (" + chosenDocType.getName() + ") no corresponde a una "
 						+ (isCredit ? "nota de cr\u00e9dito" : "nota de d\u00e9bito") + " por diferencia de cambio");
+			}
+			// Un comprobante fiscal debe ser de la letra que corresponde al cliente (por ejemplo, A para un responsable inscripto)
+			String letraCliente = getLetraCliente(getCtx(), getBPartner());
+			String letraTipo = chosenDocType.getLetter();
+			if (letraCliente != null && letraTipo != null && !letraTipo.equals(letraCliente)) {
+				throw new Exception("El tipo de documento elegido (" + chosenDocType.getName() + ") es de letra " + letraTipo
+						+ " y al cliente le corresponde la letra " + letraCliente);
 			}
 		}
 		

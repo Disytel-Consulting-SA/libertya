@@ -253,7 +253,7 @@ public class WExchangeDifferenceForm extends Window implements ActionListener {
 			lstDocType.setRows(1);
 			lstDocType.appendItem("Por defecto (configuración actual)", Integer.valueOf(0));
 			boolean isCredit = exchangeDif != null && exchangeDif.signum() < 0;
-			for (KeyNamePair docType : AllocationGenerator.getExchangeDifDocTypes(Env.getCtx(), isCredit)) {
+			for (KeyNamePair docType : AllocationGenerator.getExchangeDifDocTypes(Env.getCtx(), isCredit, ordenCobro.getModel().getBPartner())) {
 				lstDocType.appendItem(docType.getName(), Integer.valueOf(docType.getKey()));
 			}
 			lstDocType.setSelectedIndex(0);

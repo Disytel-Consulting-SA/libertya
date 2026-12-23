@@ -159,7 +159,7 @@ public class VExchangeDifferenceForm extends CDialog implements ActionListener {
 			cmbDocType = new javax.swing.JComboBox();
 			cmbDocType.addItem(new KeyNamePair(0, "Por defecto (configuraci\u00f3n actual)"));
 			boolean isCredit = exchangeDif != null && exchangeDif.signum() < 0;
-			for (KeyNamePair docType : AllocationGenerator.getExchangeDifDocTypes(Env.getCtx(), isCredit)) {
+			for (KeyNamePair docType : AllocationGenerator.getExchangeDifDocTypes(Env.getCtx(), isCredit, ordenCobro.getModel().getBPartner())) {
 				cmbDocType.addItem(docType);
 			}
 			cmbDocType.setBounds(170, 126, 355, 22);
