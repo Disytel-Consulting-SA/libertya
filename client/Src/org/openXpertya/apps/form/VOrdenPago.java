@@ -880,7 +880,7 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
      * modificarla.
      */
     protected void createTasaCambio() {
-    	lblTasaCambio = new javax.swing.JLabel("Tasa de cambio del comprobante:");
+    	lblTasaCambio = new javax.swing.JLabel("Tasa de cambio:");
     	txtTasaCambio = new VNumber();
     	txtTasaCambio.setDisplayType(DisplayType.CostPrice);
     	txtTasaCambio.setReadWrite(false);
@@ -900,9 +900,9 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
 				}
 			}
 		});
-    	txtTasaCambio.setToolTipText("Tasa de cambio del comprobante (moneda de la compañía por unidad de moneda extranjera). "
-    			+ "Se propone la tasa del día y puede modificarse. No es la tasa del cobro o pago en moneda extranjera: "
-    			+ "esa se ingresa junto a la moneda, en la pestaña de medios de pago.");
+    	txtTasaCambio.setToolTipText("Tasa de cambio de este recibo u orden de pago (moneda de la compañía por unidad de moneda extranjera). "
+    			+ "Se propone la tasa del día y puede modificarse. No es la tasa de la factura: la diferencia de cambio "
+    			+ "surge de comparar ambas.");
     	txtTasaCambio.addVetoableChangeListener(new VetoableChangeListener() {
 			@Override
 			public void vetoableChange(PropertyChangeEvent evt) throws PropertyVetoException {
@@ -1175,8 +1175,8 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
 			}
 		});
         txtTasaMedioPago.setToolTipText("Tasa de cambio con la que se cobra o se paga en moneda extranjera (moneda de la compañía por unidad "
-        		+ "de moneda extranjera). Se propone la tasa del día y puede modificarse. Es distinta de la tasa del comprobante: "
-        		+ "la diferencia entre ambas genera la diferencia de cambio.");
+        		+ "de moneda extranjera). Se propone la tasa del día y puede modificarse. Se usa para convertir el importe de "
+        		+ "este medio de pago.");
         panelMonedaTasa = new javax.swing.JPanel();
         panelMonedaTasa.setOpaque(false);
         panelMonedaTasa.setLayout(new javax.swing.BoxLayout(panelMonedaTasa, javax.swing.BoxLayout.X_AXIS));
@@ -2869,6 +2869,8 @@ public class VOrdenPago extends CPanel implements FormPanel,ActionListener,Table
 		txtTotalPagar1.setValue(null);
 		txtTotalPagar1.setValue(BigDecimal.ZERO);
 		lblDateTrx.setText(getModel().isSOTrx()?"Fecha del recibo:":"Fecha de la O/P:");		
+		// OP#8800 Es la tasa del recibo u orden de pago, no la de la factura
+		lblTasaCambio.setText(getModel().isSOTrx()?"Tasa de cambio del recibo:":"Tasa de cambio de la O/P:");
 		//txtSaldo.setText("");
 		txtDifCambio.setText("");
 		txtTotalPagar2.setText("");
