@@ -624,6 +624,21 @@ public abstract class AbstractRetencionProcessor implements RetencionProcessor {
 		return !tax.isNoAplicaRetencion();
 	}
 
+	/**
+	 * OP#8800
+	 * @return neto de las lineas de la factura que no integran la base de retencion
+	 *         (impuesto marcado con IsNoAplicaRetencion)
+	 */
+	protected BigDecimal getNetoNoAplicaRetencion(MInvoice invoice) {
+		BigDecimal amount = Env.ZERO;
+		for (MInvoiceLine line : invoice.getLines()) {
+			if(!isInvoiceLineApplicableForRetention(line)) {
+				amount = amount.add(line.getLineNetAmount());
+			}
+		}
+		return amount;
+	}
+
 	public BigDecimal getInvoicesLinesAmount() {
 		List<MInvoice> invoices = getInvoiceList();
 		BigDecimal amount = Env.ZERO;
@@ -687,12 +702,16 @@ public abstract class AbstractRetencionProcessor implements RetencionProcessor {
 			for (MInvoiceTax mInvoiceTax : manualTaxes) {
 				manualTaxesAmt = manualTaxesAmt.add(mInvoiceTax.getTaxAmt());
 			}
+			// OP#8800 Del importe recibido solo se descuenta la parte proporcional de los impuestos
+			// manuales. Una factura cancelada con varios comprobantes (pago + retenciones) llega aca
+			// una vez por cada uno: restando el total en cada llamada la base quedaba corta
+			if(manualTaxesAmt.signum() != 0 && grandTotal.signum() != 0) {
+				amt = amt.subtract(manualTaxesAmt.multiply(amt).divide(grandTotal, 10, RoundingMode.HALF_UP));
+			}
 			grandTotal = grandTotal.subtract(manualTaxesAmt);
 		} catch(Exception e){
 			e.printStackTrace();
 		}
-		
-		amt = amt.subtract(manualTaxesAmt);
 		
 		
 		// dREHER Feb'25
@@ -757,7 +776,10 @@ public abstract class AbstractRetencionProcessor implements RetencionProcessor {
 				// Total segun las lineas
 				BigDecimal totalLines = invoices.get(i).getTotalLines();
 				
-				if(!isAnterior) {
+				if(isAnterior) {
+					// OP#8800 Los pagos anteriores tampoco deben sumar los conceptos no alcanzados
+					neto = neto.subtract(getNetoNoAplicaRetencion(invoices.get(i)));
+				} else {
 					// Se busca por C_Invoice_ID en lugar de por posición, ya que algunos
 					// procesadores (ej. RetencionIIBBForRegion/RetencionCABA) reemplazan
 					// la lista de facturas por un subconjunto filtrado por región, lo que
